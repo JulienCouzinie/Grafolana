@@ -24,6 +24,8 @@ class SwapParserService():
                 input_accounts =  instruction.accounts
 
                 dex_config = SWAP_PROGRAMS.get_program(instruction.program_address)
+                instruction_bytes: Optional[bytes] = None
+                instruction_hex: Optional[str] = None
                 for param in dex_config.instruction_parse_param:
 
                     # Check if instruction name is present in the param and get discriminator
@@ -41,16 +43,19 @@ class SwapParserService():
                     if param.accounts_length is not None and len(input_accounts) != param.accounts_length:
                         continue
                     
-                    instruction_bytes = decode_instruction_data(instruction.data)
+                    if instruction_bytes is None:
+                        instruction_bytes = decode_instruction_data(instruction.data)
+                        instruction_hex = instruction_bytes.hex()
+                    assert instruction_hex is not None
 
-                    if param.terminator is not None and instruction_bytes.hex()[-1]!=param.terminator:
+                    if param.terminator is not None and instruction_hex[-1]!=param.terminator:
                         continue
 
                     if param.byte_value is not None:
                         byte,value = param.byte_value
                         if len(instruction_bytes) < byte/2:
                             continue
-                        if instruction_bytes.hex()[byte] != value:
+                        if instruction_hex[byte] != value:
                             continue
 
                     instruction_discriminator = decode_discriminator(instruction_bytes, math.ceil(len(discriminator)/2))

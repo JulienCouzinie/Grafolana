@@ -2,6 +2,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Dict, List, NamedTuple, Optional, Set, Tuple
 from enum import Enum, auto
+from functools import lru_cache
 from solders.pubkey import Pubkey
 
 from GrafolanaBack.domain.transaction.config.constants import SOL
@@ -114,6 +115,11 @@ class AccountVertex(NamedTuple):
         }
     
 
+@lru_cache(maxsize=8192)
+def account_address_is_on_curve(address: str) -> bool:
+    return Pubkey.from_string(address).is_on_curve()
+
+
 class AccountTransaction(NamedTuple):
     address: str; 
     mint_address: str; 
@@ -123,7 +129,7 @@ class AccountTransaction(NamedTuple):
         """Convert the vertex to a dictionary representation"""
         isOnCurve = False
         if (self.type not in [AccountType.BURN_ACCOUNT, AccountType.FEE_ACCOUNT, AccountType.MINTTO_ACCOUNT, AccountType.UNKNOWN]):
-            isOnCurve = Pubkey.from_string(self.address).is_on_curve()
+            isOnCurve = account_address_is_on_curve(self.address)
         return {
             "address": self.address,
             "mint_address": self.mint_address,

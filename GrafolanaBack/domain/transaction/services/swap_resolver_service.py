@@ -167,9 +167,13 @@ class SwapResolverService:
 
         subgraph = transaction_context.graph.create_subgraph_for_swap(swap)
         
-        # Get all vertices with the relevant addresses
-        user_source_vertices = [v for v in subgraph.nodes() if v.address == swap.get_user_source()]
-        user_dest_vertices = [v for v in subgraph.nodes() if v.address == swap.get_user_destination()]
+        subgraph_nodes = list(subgraph.nodes())
+        nodes_by_address: Dict[str, List[AccountVertex]] = {}
+        for vertex in subgraph_nodes:
+            nodes_by_address.setdefault(vertex.address, []).append(vertex)
+
+        user_source_vertices = nodes_by_address.get(swap.get_user_source(), [])
+        user_dest_vertices = nodes_by_address.get(swap.get_user_destination(), [])
         
         # Find the best source and destination vertices
         # Usually the earliest version for source (before swap happens) and 
@@ -183,11 +187,12 @@ class SwapResolverService:
         swap_pools : List[AccountVertex]= []
         # If pools are stored as source/destination
         if isinstance(swap.pool_addresses, TransferAccountAddresses):
-            swap_pools.extend([v for v in subgraph.nodes() if v.address == swap.pool_addresses.destination])
-            swap_pools.extend([v for v in subgraph.nodes() if v.address == swap.pool_addresses.source])
+            swap_pools.extend(nodes_by_address.get(swap.pool_addresses.destination, []))
+            swap_pools.extend(nodes_by_address.get(swap.pool_addresses.source, []))
         # If pools are stored as a list of pools
         else:
-            swap_pools = [v for v in subgraph.nodes() if v.address in swap.pool_addresses]
+            pool_addresses = set(swap.pool_addresses)
+            swap_pools = [v for v in subgraph_nodes if v.address in pool_addresses]
         # Search through list of pool's addresses for paths:
         #  - from user_source 
         #  - to user_destination
@@ -195,12 +200,20 @@ class SwapResolverService:
         pool_source_vertices = []
         
         # Might not be perfect..
+        reachable_from_user = set(
+            nx.single_source_shortest_path_length(subgraph, user_source_vertex)
+        )
+        can_reach_user_destination = set(
+            nx.single_source_shortest_path_length(
+                subgraph.reverse(copy=False), user_dest_vertex
+            )
+        )
         for pool in swap_pools:
             # Set is_pool to True for all pools in the mapping
             self.accountRepository.accounts.get(pool.address).is_pool = True
-            if nx.has_path(subgraph,user_source_vertex, pool):
+            if pool in reachable_from_user:
                 pool_dest_vertices.append(pool)
-            if nx.has_path(subgraph,pool, user_dest_vertex):
+            if pool in can_reach_user_destination:
                 pool_source_vertices.append(pool)
 
         pool_dest_vertex: AccountVertex = max(pool_dest_vertices, key=lambda v: v.version) if pool_dest_vertices else None

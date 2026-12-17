@@ -1,4 +1,3 @@
-import copy
 from typing import Dict, List, Optional, Set
 from GrafolanaBack.domain.transaction.models.account import Account, AccountTransaction, AccountType, AccountVersion, AccountVertex
 
@@ -74,10 +73,14 @@ class AccountRepository:
     def new_account_version(self, address: str) -> Optional[AccountVersion]:
         """Create a new version of an existing account"""
         if (account_version := self.account_versions.get(address)[-1]):
-            new_account_version = copy.deepcopy(account_version)
-            new_account_version.version += 1
-            # Make sure the new version has the same account object
-            new_account_version.account = account_version.account
+            new_account_version = AccountVersion(
+                version=account_version.version + 1,
+                account=account_version.account,
+                transaction_signature=account_version.transaction_signature,
+                owner=account_version.owner,
+                balance_token=account_version.balance_token,
+                balance_lamport=account_version.balance_lamport,
+            )
             self.account_versions.get(address).append(new_account_version)
             return new_account_version
         else:

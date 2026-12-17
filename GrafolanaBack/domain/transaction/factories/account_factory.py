@@ -9,6 +9,13 @@ from GrafolanaBack.domain.transaction.repositories.account_repository import Acc
 from GrafolanaBack.domain.transaction.config.constants import FEE, SOL, WRAPPED_SOL_ADDRESS
 from GrafolanaBack.domain.transaction.models.transaction_context import TransactionContext
 
+_SWAP_PROGRAM_ADDRESSES = frozenset(
+    program.program_address for program in SWAP_PROGRAMS.get_map().values()
+)
+_SYSTEM_PROGRAM_ADDRESSES = frozenset(
+    system_program[PROGRAM_ADDRESS] for system_program in SYSTEM_PROGRAMS.values()
+)
+
 
 class AccountFactory:
     """
@@ -65,9 +72,6 @@ class AccountFactory:
         """
         mints: Set[str] = set()
 
-        swap_addresses = [ swap_program.program_address for swap_program in SWAP_PROGRAMS.get_map().values() ]
-        system_program_addresses = [ system_program[PROGRAM_ADDRESS] for system_program in SYSTEM_PROGRAMS.values()]
-
         # Process pre_token_balances
         for pre_token_balance in pre_token_balances:
             account_index = pre_token_balance.account_index
@@ -122,7 +126,10 @@ class AccountFactory:
                 mint_account.mint_address = mint
 
         for account in repo.get_all_accounts():
-            if account.address in swap_addresses or account.address in system_program_addresses:
+            if (
+                account.address in _SWAP_PROGRAM_ADDRESSES
+                or account.address in _SYSTEM_PROGRAM_ADDRESSES
+            ):
                 account.type = AccountType.PROGRAM_ACCOUNT
             
 

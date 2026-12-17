@@ -161,16 +161,28 @@ class TransactionService:
             try:
                 # Use the batch RPC fetcher
                 rpc_results = fetcher.getMultipleTransactions(
-                    rpc_signatures,
-                    result_callback=self._process_fetched_transaction
+                    rpc_signatures
                 )
                 
                 # Process RPC results
+                transactions_to_store = {}
                 for sig_str, tx_data in rpc_results.items():
                     if tx_data is not None and not isinstance(tx_data, Exception):
                         results[sig_str] = tx_data
+                        transactions_to_store[sig_str] = tx_data
                     else:
+                        if isinstance(tx_data, Exception):
+                            logger.warning(
+                                f"Error fetching transaction {sig_str}: {tx_data}"
+                            )
+                        else:
+                            logger.warning(
+                                f"Transaction {sig_str} not found on RPC"
+                            )
                         results[sig_str] = None
+
+                if transactions_to_store:
+                    self._async_store_transactions(transactions_to_store)
                         
             except Exception as e:
                 logger.error(f"Error fetching multiple transactions: {str(e)}", exc_info=True)
@@ -337,6 +349,37 @@ class TransactionService:
             tx_json: Transaction data as JSON object
         """
         self.executor.submit(self._store_transaction, signature, tx_json)
+
+    def _async_store_transactions(
+        self,
+        transactions: Dict[str, EncodedConfirmedTransactionWithStatusMeta],
+    ) -> None:
+        """Store RPC-fetched transactions using one batch database write."""
+        self.executor.submit(self._store_transactions, transactions)
+
+    def _store_transactions(
+        self,
+        transactions: Dict[str, EncodedConfirmedTransactionWithStatusMeta],
+    ) -> None:
+        try:
+            transaction_json = {
+                signature: json.loads(transaction.to_json())
+                for signature, transaction in transactions.items()
+            }
+            if not self.transaction_repository.save_transactions(transaction_json):
+                logger.error(
+                    f"Failed to store batch of {len(transaction_json)} transactions"
+                )
+        except SQLAlchemyError as e:
+            logger.error(
+                f"Database error storing batch of {len(transactions)} transactions: {e}",
+                exc_info=True,
+            )
+        except Exception as e:
+            logger.error(
+                f"Error storing batch of {len(transactions)} transactions: {e}",
+                exc_info=True,
+            )
     
     def _store_transaction(self, signature: str, tx_json: dict):
         """

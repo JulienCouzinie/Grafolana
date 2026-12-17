@@ -50,6 +50,34 @@ class TransactionRepository:
             close_session(session)
     
     @staticmethod
+    def save_transactions(transactions: Dict[str, Dict[str, Any]]) -> bool:
+        """Insert or update a batch of transactions in one database transaction."""
+        if not transactions:
+            return True
+
+        session = get_session()
+        try:
+            for signature, transaction_json in transactions.items():
+                transaction = session.query(SolanaTransaction).get(signature)
+                if transaction:
+                    transaction.transaction_json = transaction_json
+                else:
+                    session.add(
+                        SolanaTransaction(
+                            transaction_signature=signature,
+                            transaction_json=transaction_json,
+                        )
+                    )
+            session.commit()
+            return True
+        except Exception as e:
+            session.rollback()
+            logger.error(f"Error saving batch of {len(transactions)} transactions: {e}")
+            return False
+        finally:
+            close_session(session)
+
+    @staticmethod
     def get_transaction(transaction_signature: str) -> Optional[Dict[str, Any]]:
         """
         Retrieve a transaction by its signature.

@@ -351,7 +351,10 @@ class TransactionGraph:
         Args:
             graph: The transaction graph to add
         """
-        nx.union(self.graph, graph.graph, self.graph)
+        self.graph.add_nodes_from(graph.graph.nodes(data=True))
+        self.graph.add_edges_from(graph.graph.edges(keys=True, data=True))
+        self.graph.graph.update(graph.graph.graph)
+        self._next_key = max(self._next_key, graph._next_key)
 
 class GraphWorkspace:
     """

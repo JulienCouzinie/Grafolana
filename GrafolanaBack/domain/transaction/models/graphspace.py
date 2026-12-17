@@ -16,12 +16,12 @@ class Graphspace:
     
     """
     transaction_contexts: Dict[str, TransactionContext]
-    graph: TransactionGraph
+    # graph: TransactionGraph
 
     def __init__(self, transaction_contexts: Dict[str, TransactionContext]):
         self.transaction_contexts = transaction_contexts
-        self.graph = TransactionGraph()
-        self._build_graph()
+        # self.graph = TransactionGraph()
+        # self._build_graph()
 
     def _get_transaction_signatures_from_slot(self, slot: int) -> Optional[List[str]]:
         block = get_block_signatures(slot)
@@ -29,12 +29,12 @@ class Graphspace:
            return block['result']['signatures']
         return None
 
-    def _build_graph(self) -> None:
-        """
-        Build the transaction graph from the transaction contexts.
-        
-        This method iterates through all transaction contexts and adds their graphs to the main graph.
-        """
+    #def _build_graph(self) -> None:
+    #    """
+    #    Build the transaction graph from the transaction contexts.
+    #    
+    #    This method iterates through all transaction contexts and adds their graphs to the main graph.
+    #    """
         # # First, we need to order the transactions contexts chronologically
         # # Some transactions may share the same slot, 
         # # so we order them by fetching their block and looking for the order of the signatures in the block
@@ -65,68 +65,68 @@ class Graphspace:
         # for context in ordered_transaction_contexts:
         #     graph = context.graph
         #     self.graph.add_graph(graph)
-        for context in self.transaction_contexts.values():
-            graph = context.graph
-            self.graph.add_graph(graph)
+        # for context in self.transaction_contexts.values():
+        #     graph = context.graph
+        #     self.graph.add_graph(graph)
 
 
         # Link the transaction graphs by connecting last versions of accounts to the first versions of the next transactions
         # self._link_transaction_graphs(ordered_transaction_contexts)
 
-    def _link_transaction_graphs(self, ordered_transaction_contexts: list[TransactionContext]) -> None:
-        """
-        Link the transaction graph by connecting last versions of accounts 
-        to the first versions of the next transactions.
-        Nodes that are left unconnected are kept for connecting to the next transactions
-
-        Arguments:
-            ordered_transaction_contexts: List of ordered transaction contexts
-        """
-        for i in range(len(ordered_transaction_contexts) - 1):
-            current_context = ordered_transaction_contexts[i]
-            next_context = ordered_transaction_contexts[i + 1]
-            next_nodes = next_context.account_repository.get_pre_state_accounts()
-
-            current_node: AccountVersion
-            unconnected_nodes: List[AccountVersion] = []
-            # Link the last versions of accounts of the current transaction to the first versions of accounts of the next transaction
-            for current_node in current_context.account_repository.get_post_state_accounts():
-                unconnected_nodes.append(current_node)
-                nodes_to_link = copy.copy(unconnected_nodes)
-                unconnected_nodes.clear()
-                for node in nodes_to_link:
-                    # Check if next_nodes has a node with same address as the current node
-                    connected = False
-                    for next_node in next_nodes:
-                        if node.address == next_node.address:
-                            connected = True
-                            # Link the nodes in the graph
-                            self.graph.add_edge(
-                                source = node.get_vertex(), 
-                                target = next_node.get_vertex(),
-                                    transfer_properties = TransferProperties(
-                                        transfer_type = TransferType.NEW_TRANSACTION,
-                                        program_address = None,
-                                        amount_source = 0,
-                                        amount_destination = 0,
-                                    ),
-                                )
-                            break
-                    if not connected:
-                        # If no matching node was found, add to unconnected nodes
-                        unconnected_nodes.append(node)
+    # def _link_transaction_graphs(self, ordered_transaction_contexts: list[TransactionContext]) -> None:
+    #    """
+    #    Link the transaction graph by connecting last versions of accounts 
+    #    to the first versions of the next transactions.
+    #    Nodes that are left unconnected are kept for connecting to the next transactions
+    #
+    #    Arguments:
+    #        ordered_transaction_contexts: List of ordered transaction contexts
+    #    """
+    #    for i in range(len(ordered_transaction_contexts) - 1):
+    #        current_context = ordered_transaction_contexts[i]
+    #        next_context = ordered_transaction_contexts[i + 1]
+    #        next_nodes = next_context.account_repository.get_pre_state_accounts()
+    #
+    #        current_node: AccountVersion
+    #        unconnected_nodes: List[AccountVersion] = []
+    #        # Link the last versions of accounts of the current transaction to the first versions of accounts of the next transaction
+    #        for current_node in current_context.account_repository.get_post_state_accounts():
+    #            unconnected_nodes.append(current_node)
+    #            nodes_to_link = copy.copy(unconnected_nodes)
+    #            unconnected_nodes.clear()
+    #            for node in nodes_to_link:
+    #                # Check if next_nodes has a node with same address as the current node
+    #                connected = False
+    #                for next_node in next_nodes:
+    #                    if node.address == next_node.address:
+    #                        connected = True
+    #                        # Link the nodes in the graph
+    #                        self.graph.add_edge(
+    #                            source = node.get_vertex(), 
+    #                            target = next_node.get_vertex(),
+    #                                transfer_properties = TransferProperties(
+    #                                    transfer_type = TransferType.NEW_TRANSACTION,
+    #                                    program_address = None,
+    #                                    amount_source = 0,
+    #                                    amount_destination = 0,
+    #                                ),
+    #                            )
+    #                        break
+    #                if not connected:
+    #                    # If no matching node was found, add to unconnected nodes
+    #                    unconnected_nodes.append(node)
                     
 
 
 
-    def get_graph_data(self) -> Dict[str, Any]:
-        """
-        Get the graph data for visualization.
-        
-        Returns:
-            A dictionary containing the graph data.
-        """
-        return self.graph.get_graph_data()
+    # def get_graph_data(self) -> Dict[str, Any]:
+    #     """
+    #     Get the graph data for visualization.
+    #     
+    #     Returns:
+    #         A dictionary containing the graph data.
+    #     """
+    #     return self.graph.get_graph_data()
         
     
 

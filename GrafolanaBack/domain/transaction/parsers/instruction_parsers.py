@@ -12,11 +12,8 @@ from GrafolanaBack.domain.logging.logging import logger
 
 class InstructionParser(ABC):
     """Base class for instruction parsers using the Strategy pattern."""
-    
-    @abstractmethod
-    def can_parse(self, instruction: Parsed_Instruction) -> bool:
-        """Check if this parser can parse the given instruction."""
-        pass
+
+    instruction_keys = ()
     
     @abstractmethod
     def parse(self, instruction: Parsed_Instruction, context: TransactionContext, swap_parent_id: int = None, parent_router_swap_id: int = None) -> Any:
@@ -26,11 +23,8 @@ class InstructionParser(ABC):
 
 class SystemTransferParser(InstructionParser):
     """Parser for System Program transfer instructions."""
-    
-    def can_parse(self, instruction: Parsed_Instruction) -> bool:
-        return (instruction.program_name == "system" and 
-                instruction.parsed is not None and 
-                instruction.parsed.get("type") == "transfer")
+
+    instruction_keys = ("parsed|system|transfer|",)
     
     def parse(self, instruction: Parsed_Instruction, context: TransactionContext, swap_parent_id: int = None, parent_router_swap_id: int = None) -> None:
         lamports = instruction.parsed["info"]["lamports"]
@@ -79,11 +73,8 @@ class SystemTransferParser(InstructionParser):
 
 class TokenTransferParser(InstructionParser):
     """Parser for Token Program transfer instructions."""
-    
-    def can_parse(self, instruction: Parsed_Instruction) -> bool:
-        return (instruction.program_name == "spl-token" and 
-                instruction.parsed is not None and 
-                instruction.parsed.get("type") == "transfer")
+
+    instruction_keys = ("parsed|spl-token|transfer|",)
     
     def parse(self, instruction: Parsed_Instruction, transaction_context: TransactionContext, swap_parent_id: int = None, parent_router_swap_id: int = None) -> None:
         amount = int(instruction.parsed["info"]["amount"])
@@ -135,11 +126,8 @@ class TokenTransferParser(InstructionParser):
 
 class TokenTransferCheckedParser(InstructionParser):
     """Parser for Token Program transferChecked instructions."""
-    
-    def can_parse(self, instruction: Parsed_Instruction) -> bool:
-        return (instruction.program_name == "spl-token" and 
-                instruction.parsed is not None and 
-                instruction.parsed.get("type") == "transferChecked")
+
+    instruction_keys = ("parsed|spl-token|transferChecked|",)
     
     def parse(self, instruction: Parsed_Instruction, context: TransactionContext, swap_parent_id: int = None, parent_router_swap_id: int = None) -> None:
         amount = int(instruction.parsed["info"]["tokenAmount"]["amount"])
@@ -195,11 +183,11 @@ class TokenTransferCheckedParser(InstructionParser):
 
 class CreateAccountParser(InstructionParser):
     """Parser for System Program createAccount instructions."""
-    
-    def can_parse(self, instruction: Parsed_Instruction) -> bool:
-        return (instruction.program_name == "system" and 
-                instruction.parsed is not None and 
-                (instruction.parsed.get("type") in ["createAccountWithSeed", "createAccount"]))
+
+    instruction_keys = (
+        "parsed|system|createAccountWithSeed|",
+        "parsed|system|createAccount|",
+    )
     
     def parse(self, instruction: Parsed_Instruction, context: TransactionContext, swap_parent_id: int = None, parent_router_swap_id: int = None) -> None:
         lamports = int(instruction.parsed["info"]["lamports"])
@@ -245,11 +233,8 @@ class CreateAccountParser(InstructionParser):
 
 class CloseAccountParser(InstructionParser):
     """Parser for Token Program closeAccount instructions."""
-    
-    def can_parse(self, instruction: Parsed_Instruction) -> bool:
-        return (instruction.program_name == "spl-token" and 
-                instruction.parsed is not None and 
-                instruction.parsed.get("type") == "closeAccount")
+
+    instruction_keys = ("parsed|spl-token|closeAccount|",)
     
     def parse(self, instruction: Parsed_Instruction, context: TransactionContext, swap_parent_id: int = None, parent_router_swap_id: int = None) -> None:
         account_address = str(instruction.parsed["info"]["account"])
@@ -299,11 +284,8 @@ class CloseAccountParser(InstructionParser):
 
 class BurnParser(InstructionParser):
     """Parser for Token Program burn instructions."""
-    
-    def can_parse(self, instruction: Parsed_Instruction) -> bool:
-        return (instruction.program_name == "spl-token" and 
-                instruction.parsed is not None and 
-                instruction.parsed.get("type") == "burn")
+
+    instruction_keys = ("parsed|spl-token|burn|",)
     
     def parse(self, instruction: Parsed_Instruction, context: TransactionContext, swap_parent_id: int = None, parent_router_swap_id: int = None) -> None:
         amount = int(instruction.parsed["info"]["amount"])
@@ -329,11 +311,8 @@ class BurnParser(InstructionParser):
 
 class MintToParser(InstructionParser):
     """Parser for Token Program mintTo instructions."""
-    
-    def can_parse(self, instruction: Parsed_Instruction) -> bool:
-        return (instruction.program_name == "spl-token" and 
-                instruction.parsed is not None and 
-                instruction.parsed.get("type") == "mintTo")
+
+    instruction_keys = ("parsed|spl-token|mintTo|",)
     
     def parse(self, instruction: Parsed_Instruction, context: TransactionContext, swap_parent_id: int = None, parent_router_swap_id: int = None) -> None:
         amount = int(instruction.parsed["info"]["amount"])
@@ -355,11 +334,8 @@ class MintToParser(InstructionParser):
 
 class SyncNativeParser(InstructionParser):
     """Parser for Token Program syncNative instructions (converts lamports to wrapped SOL)."""
-    
-    def can_parse(self, instruction: Parsed_Instruction) -> bool:
-        return (instruction.program_name == "spl-token" and 
-                instruction.parsed is not None and 
-                instruction.parsed.get("type") == "syncNative")
+
+    instruction_keys = ("parsed|spl-token|syncNative|",)
     
     def parse(self, instruction: Parsed_Instruction, context: TransactionContext, swap_parent_id: int = None, parent_router_swap_id: int = None) -> None:
         account_address = str(instruction.parsed["info"]["account"])
@@ -376,11 +352,12 @@ class SyncNativeParser(InstructionParser):
 
 class InitializeParser(InstructionParser):
     """Parser for Token Program syncNative instructions (converts lamports to wrapped SOL)."""
-    
-    def can_parse(self, instruction: Parsed_Instruction) -> bool:
-        return (instruction.program_name == "spl-token" and 
-                instruction.parsed is not None and 
-                instruction.parsed.get("type") in ["initializeAccount","initializeAccount2","initializeAccount3"])
+
+    instruction_keys = (
+        "parsed|spl-token|initializeAccount|",
+        "parsed|spl-token|initializeAccount2|",
+        "parsed|spl-token|initializeAccount3|",
+    )
     
     def parse(self, instruction: Parsed_Instruction, context: TransactionContext, swap_parent_id: int = None, parent_router_swap_id: int = None) -> None:
         account_address = str(instruction.parsed["info"]["account"])
@@ -400,11 +377,11 @@ class InitializeParser(InstructionParser):
     
 class InitializeMintParser(InstructionParser):
     """Parser for Token Program initializeMint instruction (Initialize a Token Mint Account)."""
-    
-    def can_parse(self, instruction: Parsed_Instruction) -> bool:
-        return (instruction.program_name == "spl-token" and 
-                instruction.parsed is not None and 
-                instruction.parsed.get("type") in ["initializeMint", "initializeMint2"])
+
+    instruction_keys = (
+        "parsed|spl-token|initializeMint|",
+        "parsed|spl-token|initializeMint2|",
+    )
     
     def parse(self, instruction: Parsed_Instruction, context: TransactionContext, swap_parent_id: int = None, parent_router_swap_id: int = None) -> None:
         mint_account_address = str(instruction.parsed["info"]["mint"])
@@ -417,11 +394,8 @@ class InitializeMintParser(InstructionParser):
 
 class SystemAssignParser(InstructionParser):
     """Parser for System Program assign instructions."""
-    
-    def can_parse(self, instruction: Parsed_Instruction) -> bool:
-        return (instruction.program_name == "system" and 
-                instruction.parsed is not None and 
-                instruction.parsed.get("type") == "assign")
+
+    instruction_keys = ("parsed|system|assign|",)
     
     def parse(self, instruction: Parsed_Instruction, context: TransactionContext, swap_parent_id: int = None, parent_router_swap_id: int = None) -> None:
         account_address = str(instruction.parsed["info"]["account"])
@@ -434,11 +408,8 @@ class SystemAssignParser(InstructionParser):
 
 class StakeInitializeParser(InstructionParser):
     """Parser for Stake Program initialize instructions."""
-    
-    def can_parse(self, instruction: Parsed_Instruction) -> bool:
-        return (instruction.program_name == "stake" and 
-                instruction.parsed is not None and 
-                instruction.parsed.get("type") == "initialize")
+
+    instruction_keys = ("parsed|stake|initialize|",)
     
     def parse(self, instruction: Parsed_Instruction, context: TransactionContext, swap_parent_id: int = None, parent_router_swap_id: int = None) -> None:
         stakeAccount_address = str(instruction.parsed["info"]["stakeAccount"])
@@ -453,11 +424,8 @@ class StakeInitializeParser(InstructionParser):
 
 class StakeWithdrawParser(InstructionParser):
     """Parser for Stake Program withdraw instructions."""
-    
-    def can_parse(self, instruction: Parsed_Instruction) -> bool:
-        return (instruction.program_name == "stake" and 
-                instruction.parsed is not None and 
-                instruction.parsed.get("type") == "withdraw")
+
+    instruction_keys = ("parsed|stake|withdraw|",)
     
     def parse(self, instruction: Parsed_Instruction, context: TransactionContext, swap_parent_id: int = None, parent_router_swap_id: int = None) -> None:
         stakeAccount_address = str(instruction.parsed["info"]["stakeAccount"])
@@ -501,11 +469,8 @@ class StakeWithdrawParser(InstructionParser):
 
 class StakeSplitParser(InstructionParser):
     """Parser for Stake Program split instructions."""
-    
-    def can_parse(self, instruction: Parsed_Instruction) -> bool:
-        return (instruction.program_name == "stake" and 
-                instruction.parsed is not None and 
-                instruction.parsed.get("type") == "split")
+
+    instruction_keys = ("parsed|stake|split|",)
     
     def parse(self, instruction: Parsed_Instruction, context: TransactionContext, swap_parent_id: int = None, parent_router_swap_id: int = None) -> None:
         stakeAccount_address = str(instruction.parsed["info"]["stakeAccount"])
@@ -554,12 +519,8 @@ class StakeSplitParser(InstructionParser):
 
 class StakeAuthorizeParser(InstructionParser):
     """Parser for Stake Program authorize instructions."""
-    
-    def can_parse(self, instruction: Parsed_Instruction) -> bool:
-        return (instruction.program_name == "stake" and 
-                instruction.parsed is not None and 
-                instruction.parsed.get("type") == "authorize" and
-                instruction.parsed["info"]["authorityType"] == "Withdrawer")
+
+    instruction_keys = ("parsed|stake|authorize|Withdrawer",)
     
     def parse(self, instruction: Parsed_Instruction, context: TransactionContext, swap_parent_id: int = None, parent_router_swap_id: int = None) -> None:
         stakeAccount_address = str(instruction.parsed["info"]["stakeAccount"])
@@ -597,11 +558,11 @@ class StakeAuthorizeParser(InstructionParser):
 
 class AssociatedTokenAccountCreateParser(InstructionParser):
     """Parser for Associated Token Account Program create instructions."""
-    
-    def can_parse(self, instruction: Parsed_Instruction) -> bool:
-        return (instruction.program_name == "spl-associated-token-account" and 
-                instruction.parsed is not None and 
-                instruction.parsed.get("type") in ["create", "createIdempotent"])
+
+    instruction_keys = (
+        "parsed|spl-associated-token-account|create|",
+        "parsed|spl-associated-token-account|createIdempotent|",
+    )
     
     def parse(self, instruction: Parsed_Instruction, context: TransactionContext, swap_parent_id: int = None, parent_router_swap_id: int = None) -> None:
         source_address = str(instruction.parsed["info"]["source"])
@@ -623,14 +584,10 @@ class AssociatedTokenAccountCreateParser(InstructionParser):
 
 class ComputeBudgetSetComputeUnitPriceParser(InstructionParser):
     """Parser for Compute Budget Program instructions."""
-    
-    def can_parse(self, instruction: Parsed_Instruction) -> bool:
-        if instruction.program_address == COMPUTE_BUDGET_PROGRAM:
-            instruction_bytes = decode_instruction_data(instruction.data)
-            instruction_discriminator = decode_discriminator(instruction_bytes,1)
-            # 
-            return instruction_discriminator == "03"
-        return False
+
+    instruction_keys = (
+        "raw|ComputeBudget111111111111111111111111111111|03",
+    )
     
     def parse(self, instruction: Parsed_Instruction, context: TransactionContext, swap_parent_id: int = None, parent_router_swap_id: int = None) -> None:
         instruction_bytes = decode_instruction_data(instruction.data)

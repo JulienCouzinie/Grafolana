@@ -1,11 +1,15 @@
-from typing import Dict, List, Optional, Set, Tuple, Any
+from typing import Dict, FrozenSet, List, Optional, Set, Tuple, Any
 import networkx as nx
 from networkx import Graph
-from solders.pubkey import Pubkey
 
 from GrafolanaBack.domain.prices.sol_price_service import SOLPriceService
 from GrafolanaBack.domain.prices.sol_price_utils import round_timestamp_to_minute
-from GrafolanaBack.domain.transaction.models.account import AccountType, AccountVertex, AccountVersion
+from GrafolanaBack.domain.transaction.models.account import (
+    AccountType,
+    AccountVertex,
+    AccountVersion,
+    account_address_is_on_curve,
+)
 from GrafolanaBack.domain.transaction.models.graph import TransactionGraph, TransferProperties, TransferType
 from GrafolanaBack.domain.transaction.config.constants import REFERENCE_COINS, SOL, WRAPPED_SOL_ADDRESS
 from GrafolanaBack.domain.transaction.models.graphspace import Graphspace
@@ -29,33 +33,60 @@ class GraphService:
 
         # Convert all transaction graphs to cyclic graphs into a new dict
         cyclic_graphs: Dict[str, Graph] = {}
+        graph_fingerprints: Dict[str, Tuple[int, int, Tuple[int, ...]]] = {}
+        graph_signatures: Dict[
+            str, Tuple[FrozenSet[str], FrozenSet[Tuple[str, str]]]
+        ] = {}
         for sig, context in graphspace.transaction_contexts.items():
-            cyclic_graphs[sig] = GraphService.convert_dag_to_cyclicgraph(context.graph.graph)
+            graph = GraphService.convert_dag_to_cyclicgraph(context.graph.graph)
+            cyclic_graphs[sig] = graph
+            graph_fingerprints[sig] = (
+                graph.number_of_nodes(),
+                graph.number_of_edges(),
+                tuple(sorted(dict(graph.degree()).values())),
+            )
+            graph_signatures[sig] = (
+                frozenset(graph.nodes),
+                frozenset(
+                    (min(source, target), max(source, target))
+                    for source, target in graph.edges
+                ),
+            )
         
         # Create a mapping of isomorphic groups
         # This will be a dict of {group_id: [transaction_signatures]}
         isomorphic_groups: Dict[int, List[str]] = {}
         group_id = 0
+        grouped_signatures: Set[str] = set()
         
         # Iterate through all transaction graphs and check for isomorphism
         for sig_a, graph_a in cyclic_graphs.items():
             # Skip if already assigned to a group
-            if any(sig_a in group for group in isomorphic_groups.values()):
+            if sig_a in grouped_signatures:
                 continue
             
             # Initialize a new group for this transaction
             group_id += 1
             isomorphic_groups[group_id] = [sig_a]
+            grouped_signatures.add(sig_a)
 
             # Compare with all other graphs
             for sig_b, graph_b in cyclic_graphs.items():
-                if sig_a == sig_b or any(sig_b in group for group in isomorphic_groups.values()):
+                if (
+                    sig_a == sig_b
+                    or sig_b in grouped_signatures
+                    or graph_fingerprints[sig_a] != graph_fingerprints[sig_b]
+                ):
                     continue
 
                 # Check if the graphs are isomorphic
-                if nx.is_isomorphic(graph_a, graph_b):
+                if (
+                    graph_signatures[sig_a] == graph_signatures[sig_b]
+                    or nx.is_isomorphic(graph_a, graph_b)
+                ):
                     # logger.info(f"Transaction {sig_a} and {sig_b} are isomorphic.")
                     isomorphic_groups[group_id].append(sig_b)
+                    grouped_signatures.add(sig_b)
                     graphspace.transaction_contexts[sig_a].isomorphic_group = group_id
                     graphspace.transaction_contexts[sig_b].isomorphic_group = group_id
 
@@ -90,19 +121,19 @@ class GraphService:
         Args:
             transaction_context: The transaction context containing the graph to be converted
         """
-        seenLinks: Dict[str, str] = {}
+        seen_links: Set[Tuple[str, str]] = set()
         
         cyclic_graph = Graph()
         source: AccountVertex
         target: AccountVertex
         # Iterate through all edges in the original graph
         for source, target, data in dag.edges(data=True):
-            key = f"{source.address}_{target.address}"
+            key = (source.address, target.address)
             # Check if the edge has already been seen
-            if not key in seenLinks:
+            if key not in seen_links:
                 # If not, add it to the cyclic graph
                 cyclic_graph.add_edge(source.address, target.address, **data)
-                seenLinks[key] = key
+                seen_links.add(key)
 
         return cyclic_graph
 
@@ -300,7 +331,7 @@ class GraphService:
 
                     isOnCurve = False
                     if (version.type not in [AccountType.BURN_ACCOUNT, AccountType.FEE_ACCOUNT, AccountType.MINTTO_ACCOUNT, AccountType.UNKNOWN]):
-                        isOnCurve = Pubkey.from_string(address).is_on_curve()
+                        isOnCurve = account_address_is_on_curve(address)
                         
                     node_data = {
                         "account_vertex": account_vertex_data,

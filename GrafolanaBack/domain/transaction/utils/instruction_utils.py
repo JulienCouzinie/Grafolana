@@ -1,4 +1,5 @@
 from __future__ import annotations
+from functools import lru_cache
 from typing import Dict, List, NamedTuple
 import base58
 from hashlib import sha256
@@ -25,6 +26,7 @@ def decode_discriminator(instruction_data_bytes: bytes, length: int) -> str:
     """Decode the discriminator from instruction data bytes."""
     return instruction_data_bytes[:length].hex()
 
+@lru_cache(maxsize=256)
 def get_discriminator(instruction_name: str) -> str:
     """Get the discriminator for an instruction name using the Anchor convention."""
     return sha256(f"global:{instruction_name}".encode()).hexdigest()[:16]
