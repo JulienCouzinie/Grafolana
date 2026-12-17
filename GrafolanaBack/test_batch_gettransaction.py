@@ -32,7 +32,7 @@ class Test_Batch_GetTransaction(unittest.TestCase):
         # Create GetTransaction requests with different configurations
         for i, sig_str in enumerate(transaction_signatures):
             signature = Signature.from_string(sig_str)
-            config = RpcTransactionConfig(encoding=UiTransactionEncoding.JsonParsed, commitment=CommitmentLevel.Confirmed, max_supported_transaction_version = 0)
+            config = RpcTransactionConfig(encoding=UiTransactionEncoding.JsonParsed, commitment=CommitmentLevel.Confirmed, max_supported_transaction_version = 1)
             requests.append(GetTransaction(signature, config))
 
         # Create a tuple of response parsers

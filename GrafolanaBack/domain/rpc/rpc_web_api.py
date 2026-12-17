@@ -20,7 +20,7 @@ def get_block_signatures(slot: int) -> Any:
         {slot},
         {{
             "encoding": "jsonParsed",
-            "maxSupportedTransactionVersion": 0,
+            "maxSupportedTransactionVersion": 1,
             "transactionDetails": "signatures",
             "rewards": false
         }}
@@ -56,7 +56,7 @@ def get_block_transactions(slot: int) -> Any:
         {slot},
         {{
             "encoding": "jsonParsed",
-            "maxSupportedTransactionVersion": 0,
+            "maxSupportedTransactionVersion": 1,
             "transactionDetails": "full",
             "rewards": false
         }}

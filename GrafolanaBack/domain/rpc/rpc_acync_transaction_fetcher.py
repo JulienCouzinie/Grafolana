@@ -1,7 +1,10 @@
 import asyncio
+import math
 import os
+import random
 import time
-from typing import List, Dict, Callable, Any, Optional, TypedDict, Set
+from email.utils import parsedate_to_datetime
+from typing import List, Dict, Callable, Any, Optional, TypedDict, Set, Tuple
 from threading import Lock, Thread
 
 from solders.signature import Signature
@@ -19,38 +22,154 @@ class EndpointConfig(TypedDict):
     url: str
     rps: int
 
+
+def _http_error_details(error: BaseException) -> Tuple[Optional[int], Optional[float]]:
+    """Return an HTTP status code and Retry-After delay from a wrapped error."""
+    current = error
+    seen = set()
+
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        response = getattr(current, "response", None)
+        status_code = getattr(response, "status_code", None)
+        if status_code is None:
+            status_code = getattr(current, "status_code", None)
+
+        if status_code is not None:
+            headers = getattr(response, "headers", None)
+            if headers is None:
+                headers = getattr(current, "headers", None)
+            retry_after = headers.get("Retry-After") if headers else None
+            if retry_after is not None:
+                try:
+                    return int(status_code), max(0.0, float(retry_after))
+                except (TypeError, ValueError, OverflowError):
+                    try:
+                        retry_at = parsedate_to_datetime(retry_after)
+                        return int(status_code), max(0.0, retry_at.timestamp() - time.time())
+                    except (TypeError, ValueError, OverflowError):
+                        pass
+            return int(status_code), None
+
+        current = getattr(current, "__cause__", None) or getattr(current, "__context__", None)
+
+    return None, None
+
+
 class RateLimiter:
     """
-    Rate limiter that enforces consistent spacing between requests to maintain the specified requests per second.
-    Uses a lock to ensure thread safety and accurate timing in async context.
+    Per-endpoint rate limiter with additive recovery and multiplicative decrease on HTTP 429.
     """
+    MIN_REQUESTS_PER_SECOND = 0.1
+    RECOVERY_RATE_PER_SECOND = 1.0
+    RATE_LIMIT_EVENT_WINDOW_SECONDS = 1.0
+    MAX_BACKOFF_SECONDS = 60.0
+    MAX_PARALLEL_PER_RPS = 2
+
     def __init__(self, requests_per_second: int):
-        self.interval = 1.0 / requests_per_second * 1.2  # Time between requests in seconds
+        self.max_requests_per_second = float(requests_per_second)
+        self.current_requests_per_second = float(requests_per_second)
+        self.interval = 1.0 / self.current_requests_per_second * 1.2
         self.last_request = 0.0
+        self.cooldown_until = 0.0
+        self._last_rate_limited_at = None
+        self._last_rate_reduction_at = None
+        self._last_recovery_at = time.monotonic()
+        self._consecutive_rate_limits = 0
         self._lock = asyncio.Lock()
-    
+
+    @property
+    def max_parallel_requests(self) -> int:
+        return max(1, math.ceil(self.current_requests_per_second * self.MAX_PARALLEL_PER_RPS))
+
     async def acquire(self):
         """
-        Wait until enough time has passed since the last request to maintain the rate limit.
-        Thread-safe and handles async context properly.
+        Wait for the next request slot, including any endpoint cooldown.
         """
-        wait_time = 0.0
-        
-        # Calculate wait time and update last_request under the lock
+        while True:
+            async with self._lock:
+                now = time.monotonic()
+                next_request_at = max(self.last_request, self.cooldown_until)
+                wait_time = max(0.0, next_request_at - now)
+                if wait_time == 0:
+                    self.last_request = now + self.interval
+                    return
+
+            await asyncio.sleep(wait_time)
+
+    async def record_rate_limit(self, retry_after: Optional[float] = None):
+        """Reduce the endpoint rate and pause new requests after a 429 response."""
         async with self._lock:
             now = time.monotonic()
-            # Calculate how long we need to wait since the last request
-            time_since_last = now - self.last_request
-            wait_time = max(0, self.interval - time_since_last)
-            
-            # Update last request time BEFORE releasing the lock
-            # This ensures proper spacing between requests
-            self.last_request = now + wait_time
-        
-        # Sleep outside the lock to allow other requests to be processed in parallel
-        if wait_time > 0:
-            logger.debug("wait_time", wait_time)
-            await asyncio.sleep(wait_time)
+            self._last_rate_limited_at = now
+            new_rate_limit_event = (
+                self._last_rate_reduction_at is None
+                or now - self._last_rate_reduction_at >= self.RATE_LIMIT_EVENT_WINDOW_SECONDS
+            )
+            previous_rate = self.current_requests_per_second
+
+            if new_rate_limit_event:
+                self.current_requests_per_second = max(
+                    self.MIN_REQUESTS_PER_SECOND,
+                    self.current_requests_per_second / 2.0,
+                )
+                self.interval = 1.0 / self.current_requests_per_second * 1.2
+                self._last_rate_reduction_at = now
+                self._last_recovery_at = now
+
+                if retry_after is None:
+                    backoff = min(
+                        self.MAX_BACKOFF_SECONDS,
+                        2.0 ** min(self._consecutive_rate_limits, 6),
+                    )
+                    jitter = random.uniform(0.0, min(0.25, backoff * 0.25))
+                    cooldown = min(self.MAX_BACKOFF_SECONDS, backoff + jitter)
+                    self._consecutive_rate_limits += 1
+                else:
+                    cooldown = retry_after
+                    self._consecutive_rate_limits = 0
+            else:
+                cooldown = retry_after or 0.0
+
+            self.cooldown_until = max(self.cooldown_until, now + cooldown)
+            self.last_request = max(self.last_request, self.cooldown_until)
+
+        if new_rate_limit_event:
+            logger.warning(
+                f"RPC endpoint rate limited; reducing request rate from "
+                f"{previous_rate:.2f} to {self.current_requests_per_second:.2f} req/sec "
+                f"and pausing for {cooldown:.2f}s"
+            )
+
+    async def record_success(self):
+        """Gradually restore the configured rate while successful traffic continues."""
+        async with self._lock:
+            now = time.monotonic()
+            if self._last_rate_limited_at is None:
+                return
+            healthy_since = max(self._last_recovery_at, self.cooldown_until)
+            healthy_duration = now - healthy_since
+            if healthy_duration <= 0:
+                return
+
+            previous_rate = self.current_requests_per_second
+            self.current_requests_per_second = min(
+                self.max_requests_per_second,
+                self.current_requests_per_second
+                + healthy_duration * self.RECOVERY_RATE_PER_SECOND,
+            )
+            self.interval = 1.0 / self.current_requests_per_second * 1.2
+            self._last_recovery_at = now
+
+            if self.current_requests_per_second >= self.max_requests_per_second:
+                self._last_rate_limited_at = None
+                self._consecutive_rate_limits = 0
+
+        if self.current_requests_per_second != previous_rate:
+            logger.info(
+                f"RPC endpoint rate recovered from {previous_rate:.2f} to "
+                f"{self.current_requests_per_second:.2f} req/sec"
+            )
 
 class SolanaTransactionFetcher:
     """
@@ -260,18 +379,16 @@ class SolanaTransactionFetcher:
     ):
         """
         Worker task that fetches transactions from a specific endpoint, respecting its rate limit.
-        Uses a single AsyncClient instance and token bucket rate limiting.
+        Uses a single AsyncClient instance and adaptive per-endpoint rate limiting.
         """
         url = endpoint_config['url']
         requests_per_second = endpoint_config['rps'] if endpoint_config['rps'] > 0 else 10
         
-        # Create rate limiter for consistent request spacing
         rate_limiter = RateLimiter(requests_per_second)
-        
-        # Maximum parallel requests
-        max_parallel_requests = requests_per_second * 2
-        
-        logger.info(f"[Worker {worker_id} ({url[:40]})]: Starting. Rate limit: {requests_per_second} req/sec, max parallel: {max_parallel_requests}")
+        logger.info(
+            f"[Worker {worker_id} ({url[:40]})]: Starting. Rate limit: "
+            f"{requests_per_second} req/sec, max parallel: {rate_limiter.max_parallel_requests}"
+        )
         
         # Use the worker's dedicated queue
         worker_queue = self.worker_queues[worker_id]
@@ -281,6 +398,13 @@ class SolanaTransactionFetcher:
         
         # Function to handle failures and retry logic
         async def handle_failure(error, signature, sig_str, result_callback, completion_event, retry_count, callback_params=None):
+            status_code, retry_after = _http_error_details(error)
+            if status_code == 429:
+                logger.warning(
+                    f"[Worker {worker_id} ({url[:40]})]: HTTP 429; adapting endpoint rate limit"
+                )
+                await rate_limiter.record_rate_limit(retry_after)
+
             with self.dispatcher_lock:
                 # Mark this worker as having failed for this transaction
                 self.tx_failed_workers[sig_str].add(worker_id)
@@ -301,8 +425,9 @@ class SolanaTransactionFetcher:
                     rpc_result = await client.get_transaction(
                         signature,
                         encoding="jsonParsed",
-                        max_supported_transaction_version=0
+                        max_supported_transaction_version=1
                     )
+                    await rate_limiter.record_success()
                     
                     # Check if the RPC returned None for value (transaction not available)
                     if rpc_result.value is None:
@@ -371,7 +496,7 @@ class SolanaTransactionFetcher:
             try:
                 while not stop_event.is_set():
                     # Process available items up to capacity
-                    while len(active_tasks) < max_parallel_requests:
+                    while len(active_tasks) < rate_limiter.max_parallel_requests:
                         try:
                             # Check if we have an item
                             request_item = worker_queue.get_nowait()

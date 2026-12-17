@@ -16,7 +16,7 @@ class Test_Get_Graph_Data(NoCacheUnitTest):
     def test_get_block_rpcapi(self):
         block = client.get_block(
             slot=326988552,
-            max_supported_transaction_version=0, 
+            max_supported_transaction_version=1, 
             encoding="jsonParsed")
         
         pass
@@ -31,7 +31,7 @@ class Test_Get_Graph_Data(NoCacheUnitTest):
             {slot},
             {{
                 "encoding": "jsonParsed",
-                "maxSupportedTransactionVersion": 0,
+                "maxSupportedTransactionVersion": 1,
                 "transactionDetails": "signatures",
                 "rewards": false
             }}
