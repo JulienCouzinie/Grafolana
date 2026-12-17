@@ -37,6 +37,12 @@ class MintModel(Base):
     properties = Column(JSON, nullable=True)
     extensions = Column(JSON, nullable=True)
     
+    # Token-2022 support
+    token_standard = Column(String, nullable=False, default="Token")  # "Token" or "Token-2022"
+    token_2022_metadata = Column(JSON, nullable=True)  # TokenMetadata extension data
+    token_2022_metadata_pointer = Column(JSON, nullable=True)  # MetadataPointer extension data
+    token_2022_extensions = Column(JSON, nullable=True)  # Other extensions info
+    
     # Add timestamps
     created_at = Column(Float, nullable=False, default=lambda: datetime.utcnow().timestamp())
     updated_at = Column(Float, nullable=False, default=lambda: datetime.utcnow().timestamp(), 
@@ -80,7 +86,11 @@ class MintModel(Base):
             creators=creators_list,
             attributes=self.attributes if self.attributes else [],
             properties=self.properties if self.properties else {},
-            extensions=self.extensions if self.extensions else {}
+            extensions=self.extensions if self.extensions else {},
+            token_standard=self.token_standard,
+            token_2022_metadata=self.token_2022_metadata,
+            token_2022_metadata_pointer=self.token_2022_metadata_pointer,
+            token_2022_extensions=self.token_2022_extensions
         )
     
     @classmethod
@@ -122,5 +132,9 @@ class MintModel(Base):
             creators=creators_list,
             attributes=dto.attributes,
             properties=dto.properties,
-            extensions=dto.extensions
+            extensions=dto.extensions,
+            token_standard=dto.token_standard,
+            token_2022_metadata=dto.token_2022_metadata,
+            token_2022_metadata_pointer=dto.token_2022_metadata_pointer,
+            token_2022_extensions=dto.token_2022_extensions
         )

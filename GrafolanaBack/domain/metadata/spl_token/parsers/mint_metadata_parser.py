@@ -3,7 +3,7 @@ import os
 import json
 import socket
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Any, Union
+from typing import Dict, List, Optional, Any, Union, Tuple
 import aiohttp
 from solders.pubkey import Pubkey
 from solana.rpc.async_api import AsyncClient
@@ -12,6 +12,7 @@ from base64 import b64decode
 
 from GrafolanaBack.domain.metadata.spl_token.models.classes import IPv4Resolver, MintDTO, MintMapper, OffchainMetadata, Mint, MintInfo
 from GrafolanaBack.domain.metadata.spl_token.parsers.metaplex_metadata_parser import MetaplexMetadataParser
+from GrafolanaBack.domain.metadata.spl_token.parsers.token_2022_metadata_parser import Token2022MetadataParser
 from GrafolanaBack.domain.logging.logging import logger
 
 from dotenv import load_dotenv
@@ -89,36 +90,49 @@ class SolanaTokenFetcher:
                 
         return result
 
-    def parse_mint_account(self, data: bytes) -> MintInfo:
+    def parse_mint_account(self, data: bytes, mint_address: str) -> Tuple[MintInfo, str, Optional[Dict[str, Any]], Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
         """
-        Parse mint account data
+        Parse mint account data (supports both Token and Token-2022).
         
         Args:
             data: Raw bytes from the mint account
+            mint_address: Address of the mint for Token-2022 parsing
             
         Returns:
-            MintInfo with parsed mint data
+            Tuple of (MintInfo, token_standard, token_2022_metadata, metadata_pointer, other_extensions)
         """
-        # Mint account layout:
-        # - mint_authority: Option<Pubkey> (36 bytes: 1 byte option + 32 bytes pubkey if Some)
-        # - supply: u64 (8 bytes)
-        # - decimals: u8 (1 byte)
-        # - is_initialized: bool (1 byte)
-        # - freeze_authority: Option<Pubkey> (36 bytes: 1 byte option + 32 bytes pubkey if Some)
+        # Default returns
+        token_standard = "Token"
+        token_2022_metadata = None
+        metadata_pointer = None
+        other_extensions = {}
         
+        # Check if this is Token-2022 with extensions
+        if Token2022MetadataParser.has_extensions(data):
+            # Try to parse as Token-2022
+            try:
+                token_2022_metadata, metadata_pointer, other_extensions = Token2022MetadataParser.extract_extensions_data(data, mint_address)
+                if token_2022_metadata or metadata_pointer or other_extensions:
+                    token_standard = "Token-2022"
+            except Exception as e:
+                logger.error(f"Error detecting Token-2022 extensions for {mint_address}: {str(e)}")
+        
+        # Parse the base mint account data (same for both Token and Token-2022)
         if len(data) < 82:  # Minimum expected size
             raise ValueError("Mint data too short")
             
-        mint_container  = MINT_LAYOUT.parse(data)
+        mint_container = MINT_LAYOUT.parse(data[:82])  # Always parse first 82 bytes
         
-        return MintInfo(
-            address=None,  # Will be filled in later
+        mint_info = MintInfo(
+            address=mint_address,
             decimals=mint_container.decimals,
             supply=mint_container.supply,
             is_initialized=mint_container.is_initialized,
-            freeze_authority = str(Pubkey.from_bytes(mint_container.freeze_authority)),
-            mint_authority= str(Pubkey.from_bytes(mint_container.mint_authority))
+            freeze_authority=str(Pubkey.from_bytes(mint_container.freeze_authority)),
+            mint_authority=str(Pubkey.from_bytes(mint_container.mint_authority))
         )
+        
+        return mint_info, token_standard, token_2022_metadata, metadata_pointer, other_extensions if other_extensions else None
 
     async def fetch_and_parse_offchain_metadata(self, uri: str) -> Optional[OffchainMetadata]:
         """
@@ -175,13 +189,13 @@ class SolanaTokenFetcher:
 
     async def fetch_multiple_tokens(self, mint_addresses: List[str]) -> List[Mint]:
         """
-        Fetch complete token data for multiple mint addresses
+        Fetch complete token data for multiple mint addresses (supports both Token and Token-2022).
         
         Args:
             mint_addresses: List of mint address strings
             
         Returns:
-            List of TokenData objects with complete token information
+            List of Mint objects with complete token information
         """
         if not mint_addresses:
             return []
@@ -191,17 +205,17 @@ class SolanaTokenFetcher:
         fetch_offchain_tasks = []
         mint_pubkeys = [Pubkey.from_string(mint_pubkey) for mint_pubkey in mint_addresses]
 
-        # Get metadata PDAs for all mints
+        # Get metadata PDAs for all mints (for Metaplex metadata)
         metadata_pdas = [self.get_metadata_pda(Pubkey.from_string(mint_pubkey)) for mint_pubkey in mint_addresses]
                 
-        # Fetch mint accounts first
+        # Fetch mint accounts first (includes Token and Token-2022 data)
         # Fetch in batch of 100 to avoid exceeding RPC limits
         mint_accounts = {}
         for i in range(0, len(mint_pubkeys), 100):
             batch_pubkeys = mint_pubkeys[i:i + 100]
             mint_accounts.update(await self.get_multiple_accounts_data(batch_pubkeys))  
         
-        # Fetch metadata accounts in bulk
+        # Fetch metadata accounts in bulk (Metaplex metadata)
         # Fetch in batch of 100 to avoid exceeding RPC limits
         metadata_accounts = {}
         for i in range(0, len(metadata_pdas), 100):
@@ -215,29 +229,48 @@ class SolanaTokenFetcher:
             # Process mint account data if available
             if mint_addr in mint_accounts:
                 try:
-                    mint_info = self.parse_mint_account(mint_accounts[mint_addr])
-                    mint_info.address = mint_addr
+                    mint_info, token_standard, token_2022_metadata, metadata_pointer, other_extensions = \
+                        self.parse_mint_account(mint_accounts[mint_addr], mint_addr)
+                    
                     token_data.mint_info = mint_info
+                    token_data.token_standard = token_standard
+                    
+                    # Store Token-2022 metadata if available
+                    if token_2022_metadata:
+                        token_data.token_2022_metadata = token_2022_metadata.to_dict()
+                    if metadata_pointer:
+                        token_data.token_2022_metadata_pointer = metadata_pointer.to_dict()
+                    if other_extensions:
+                        token_data.token_2022_extensions = other_extensions
+                        
                 except Exception as e:
                     logger.error(f"Error parsing mint data for {mint_addr}: {str(e)}")
             
-            # Process metadata account if available
-            metadata_pda = metadata_pdas[i]
-            metadata_pda_str = str(metadata_pda)
-            
-            if metadata_pda_str in metadata_accounts:
-                try:
-                    metadata_bytes = metadata_accounts[metadata_pda_str]
-                    on_chain_metadata = MetaplexMetadataParser.unpack_metadata_account(metadata_bytes)
-                    token_data.on_chain_metadata = on_chain_metadata
-                    
-                    # Create task to fetch off-chain metadata if URI exists
-                    uri = on_chain_metadata.data.uri
+            # Process Metaplex metadata account if available (only for Token program mints or if no Token-2022 metadata)
+            if not token_data.token_2022_metadata:
+                metadata_pda = metadata_pdas[i]
+                metadata_pda_str = str(metadata_pda)
+                
+                if metadata_pda_str in metadata_accounts:
+                    try:
+                        metadata_bytes = metadata_accounts[metadata_pda_str]
+                        on_chain_metadata = MetaplexMetadataParser.unpack_metadata_account(metadata_bytes)
+                        token_data.on_chain_metadata = on_chain_metadata
+                        
+                        # Create task to fetch off-chain metadata if URI exists
+                        uri = on_chain_metadata.data.uri
+                        if uri:
+                            task = self.fetch_and_parse_offchain_metadata(uri)
+                            fetch_offchain_tasks.append((token_data, task))
+                    except Exception as e:
+                        logger.error(f"Error parsing metadata for mint {mint_addr}: {str(e)}")
+            else:
+                # For Token-2022 with TokenMetadata extension, fetch off-chain metadata from URI
+                if token_data.token_2022_metadata and token_data.token_2022_metadata.get('uri'):
+                    uri = token_data.token_2022_metadata.get('uri')
                     if uri:
                         task = self.fetch_and_parse_offchain_metadata(uri)
                         fetch_offchain_tasks.append((token_data, task))
-                except Exception as e:
-                    logger.error(f"Error parsing metadata for mint {mint_addr}: {str(e)}")
             
             token_data_list.append(token_data)
                 

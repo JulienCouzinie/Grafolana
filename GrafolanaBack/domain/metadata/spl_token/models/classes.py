@@ -68,6 +68,11 @@ class Mint:
     mint_info: Optional[MintInfo] = None
     on_chain_metadata: Optional[MetaplexMetadata] = None
     off_chain_metadata: Optional[OffchainMetadata] = None
+    # Token-2022 support
+    token_standard: str = "Token"  # "Token" or "Token-2022"
+    token_2022_metadata: Optional[Dict[str, Any]] = None  # TokenMetadata extension data
+    token_2022_metadata_pointer: Optional[Dict[str, Any]] = None  # MetadataPointer extension data
+    token_2022_extensions: Optional[Dict[str, Any]] = None  # Other extensions info
     
     @property
     def is_nft(self) -> bool:
@@ -106,6 +111,12 @@ class MintDTO:
     attributes: List[Dict] = field(default_factory=list)
     properties: Dict = field(default_factory=dict)
     extensions: Dict[str, Any] = field(default_factory=dict)
+    
+    # Token-2022 support
+    token_standard: str = "Token"  # "Token" or "Token-2022"
+    token_2022_metadata: Optional[Dict[str, Any]] = None  # TokenMetadata extension data
+    token_2022_metadata_pointer: Optional[Dict[str, Any]] = None  # MetadataPointer extension data
+    token_2022_extensions: Optional[Dict[str, Any]] = None  # Other extensions info
 
 @dataclass
 class MintMapper:
@@ -131,7 +142,7 @@ class MintMapper:
         image = None
         creators = []
 
-        # Get data from on-chain metadata if available
+        # Get data from on-chain Metaplex metadata if available
         if mint.on_chain_metadata:
             name = mint.on_chain_metadata.data.name
             symbol = mint.on_chain_metadata.data.symbol
@@ -142,7 +153,24 @@ class MintMapper:
             seller_fee_basis_points = mint.on_chain_metadata.data.seller_fee_basis_points
             creators = mint.on_chain_metadata.data.creators if mint.on_chain_metadata.data.creators else []
 
+        # Token-2022 TokenMetadata extension (takes priority over Metaplex)
+        if mint.token_2022_metadata:
+            name = mint.token_2022_metadata.get('name', name)
+            symbol = mint.token_2022_metadata.get('symbol', symbol)
+            uri = mint.token_2022_metadata.get('uri', uri)
+            update_authority = mint.token_2022_metadata.get('update_authority', update_authority)
+            seller_fee_basis_points = mint.token_2022_metadata.get('seller_fee_basis_points', seller_fee_basis_points)
+            if mint.token_2022_metadata.get('creators'):
+                creators = mint.token_2022_metadata.get('creators', [])
+
         # Get or override data from off-chain metadata if available
+        animation_url = None
+        external_url = None
+        links = {}
+        attributes = []
+        properties = {}
+        extensions = {}
+        
         if mint.off_chain_metadata:
             # Only override name/symbol from on-chain if not already set
             if not name:
@@ -158,13 +186,6 @@ class MintMapper:
             attributes = mint.off_chain_metadata.attributes
             properties = mint.off_chain_metadata.properties
             extensions = mint.off_chain_metadata.extensions
-        else:
-            animation_url = None
-            external_url = None
-            links = {}
-            attributes = []
-            properties = {}
-            extensions = {}
 
         # Get data from mint info
         decimals = 0
@@ -203,7 +224,11 @@ class MintMapper:
             creators=creators,
             attributes=attributes,
             properties=properties,
-            extensions=extensions
+            extensions=extensions,
+            token_standard=mint.token_standard,
+            token_2022_metadata=mint.token_2022_metadata,
+            token_2022_metadata_pointer=mint.token_2022_metadata_pointer,
+            token_2022_extensions=mint.token_2022_extensions
         )
 
 
