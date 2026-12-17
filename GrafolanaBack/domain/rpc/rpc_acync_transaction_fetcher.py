@@ -8,6 +8,7 @@ from typing import List, Dict, Callable, Any, Optional, TypedDict, Set, Tuple
 from threading import Lock, Thread
 
 from solders.signature import Signature
+from solders.transaction_status import EncodedConfirmedTransactionWithStatusMeta
 from solana.rpc.async_api import AsyncClient
 from solana.exceptions import SolanaRpcException
 
@@ -170,6 +171,35 @@ class RateLimiter:
                 f"RPC endpoint rate recovered from {previous_rate:.2f} to "
                 f"{self.current_requests_per_second:.2f} req/sec"
             )
+
+
+async def _resolve_missing_block_time(
+    client: AsyncClient,
+    transaction: EncodedConfirmedTransactionWithStatusMeta,
+    rate_limiter: RateLimiter,
+) -> EncodedConfirmedTransactionWithStatusMeta:
+    """Fetch the canonical block time for a transaction whose response omitted it."""
+    if transaction.block_time is not None:
+        return transaction
+
+    await rate_limiter.acquire()
+    block_time_response = await client.get_block_time(transaction.slot)
+    await rate_limiter.record_success()
+
+    if block_time_response.value is None:
+        raise ValueError(
+            f"RPC returned no block time for transaction slot {transaction.slot}"
+        )
+
+    logger.debug(
+        f"Resolved missing transaction block time from slot {transaction.slot}"
+    )
+    return EncodedConfirmedTransactionWithStatusMeta(
+        transaction.slot,
+        transaction.transaction,
+        block_time_response.value,
+    )
+
 
 class SolanaTransactionFetcher:
     """
@@ -443,6 +473,10 @@ class SolanaTransactionFetcher:
                     
                     # Process the result
                     final_result = rpc_result.value
+                    if final_result.block_time is None:
+                        final_result = await _resolve_missing_block_time(
+                            client, final_result, rate_limiter
+                        )
                     
                     # Call the callback if provided
                     if result_callback:
@@ -452,12 +486,12 @@ class SolanaTransactionFetcher:
                             if callback_params:
                                 callback_result = await loop.run_in_executor(
                                     None,
-                                    lambda: result_callback(str(signature), rpc_result.value, None, callback_params)
+                                    lambda: result_callback(str(signature), final_result, None, callback_params)
                                 )
                             else:
                                 callback_result = await loop.run_in_executor(
                                     None,
-                                    lambda: result_callback(str(signature), rpc_result.value, None)
+                                    lambda: result_callback(str(signature), final_result, None)
                                 )
                             if callback_result is not None:
                                 logger.debug(f"[Worker {worker_id} ({url[:40]})]: Using callback return value for {sig_str[:10]}.")

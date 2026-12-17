@@ -60,7 +60,16 @@ class TransactionService:
         if db_transaction:
             logger.debug(f"Transaction {signature_str[:10]}... found in database")
             # Parse the stored JSON back to EncodedConfirmedTransactionWithStatusMeta
-            return EncodedConfirmedTransactionWithStatusMeta.from_json(json.dumps(db_transaction))
+            transaction = EncodedConfirmedTransactionWithStatusMeta.from_json(
+                json.dumps(db_transaction)
+            )
+            if transaction.block_time is not None:
+                return transaction
+
+            logger.info(
+                f"Cached transaction {signature_str[:10]}... has no block time; "
+                "refreshing it from RPC"
+            )
             
         # Not in database, fetch from RPC
         logger.debug(f"Transaction {signature_str[:10]}... not found in database, fetching from RPC")
@@ -144,7 +153,15 @@ class TransactionService:
         for future in futures_dict:
             sig = futures_dict[future]
             try:
-                results[sig] = future.result()
+                transaction = future.result()
+                if transaction is not None and transaction.block_time is None:
+                    logger.info(
+                        f"Cached transaction {sig[:10]}... has no block time; "
+                        "refreshing it from RPC"
+                    )
+                    missing_signatures.append(sig)
+                else:
+                    results[sig] = transaction
             except Exception as e:
                 logger.error(f"Error transforming transaction {sig}: {str(e)}", exc_info=True)
                 results[sig] = None
