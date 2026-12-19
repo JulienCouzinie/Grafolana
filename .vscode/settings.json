@@ -11,4 +11,5 @@
     "python.debugging.justMyCode": false,
     "js/ts.tsdk.path": "./GrafolanaFront/node_modules/typescript/lib",
     "python.defaultInterpreterPath": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+    "python.terminal.useEnvFile": true,
 }
