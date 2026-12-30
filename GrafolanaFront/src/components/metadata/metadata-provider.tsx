@@ -175,8 +175,6 @@ export function MetadataProvider({ children }: { children: ReactNode }) {
       return mintsRef.current.get(mintAddress)!;
     }
 
-    FetchMintInfosAndCache([mintAddress]);
-
     return null;
   }, [mintsState]);
 

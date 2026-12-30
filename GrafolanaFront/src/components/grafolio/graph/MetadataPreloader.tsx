@@ -19,6 +19,10 @@ export function MetadataPreloader({ graphData }: MetadataPreloaderProps) {
         .map(node => node.mint_address)
         .filter((addr): addr is string => (addr !== null) && addr.length > 0);
 
+      if (graphData.nodes.length > 0) {
+        mintAddresses.push("SOL");
+      }
+
       try {
         await FetchMintInfosAndCache(mintAddresses);
       } catch (error) {
