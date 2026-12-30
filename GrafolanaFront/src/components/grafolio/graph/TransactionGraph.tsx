@@ -6,7 +6,8 @@ import * as d3 from 'd3-force';
 import { GraphData, } from '@/types/graph';
 import { useFlowViewStrategy } from './view-strategies/FlowViewStrategy';
 import { useAccountViewStrategy } from './view-strategies/AccountViewStrategy';
-import { Panel, PanelGroup, PanelResizeHandle, ImperativePanelHandle } from 'react-resizable-panels';
+import { Group, Panel, Separator, usePanelRef } from 'react-resizable-panels';
+import type { PanelSize } from 'react-resizable-panels';
 import { useWalletViewStrategy } from './view-strategies/WalletViewStrategy';
 import { Accordion, AccordionItem } from '@/components/ui/accordion';
 import { useGraphInteractions } from './hooks/useGraphInteractions';
@@ -90,7 +91,7 @@ export function TransactionGraph({ apiGraphData }: TransactionGraphProps) {
   const fgRef = useRef<ForceGraphMethods<{}, {}>>(null);
 
   // Create a ref for the panel to access its imperative handle
-  const panelRef = useRef<ImperativePanelHandle>(null);
+  const panelRef = usePanelRef();
 
   // Use flow view strategy hook
   const flowStrategy = useFlowViewStrategy();
@@ -259,14 +260,8 @@ export function TransactionGraph({ apiGraphData }: TransactionGraphProps) {
     }
   };
 
-  // Handle panel collapse event from the Panel component
-  const handlePanelCollapse = () => {
-    setIsPanelCollapsed(true);
-  };
-
-  // Handle panel expand event from the Panel component
-  const handlePanelExpand = () => {
-    setIsPanelCollapsed(false);
+  const handlePanelResize = (panelSize: PanelSize) => {
+    setIsPanelCollapsed(panelSize.asPercentage <= 1);
   };
 
   const forceRedraw = useCallback(() => {
@@ -384,19 +379,16 @@ export function TransactionGraph({ apiGraphData }: TransactionGraphProps) {
           ))}
         </div>
       )}
-      <PanelGroup direction="horizontal" className="h-full">
+      <Group orientation="horizontal" className="h-full">
         {/* Controls Panel */}
         <Panel 
-          ref={panelRef}
+          panelRef={panelRef}
           id="controls-panel" 
-          order={1}
-          minSizePercentage={15}
-          defaultSizePercentage={20}
+          minSize="15%"
+          defaultSize="20%"
           collapsible={true}
-          collapsedSizePercentage={1} // Fix because collapsedSizePixel fucks the whole layout when host component is hidden
-          onCollapse={handlePanelCollapse}
-          onExpand={handlePanelExpand}
-          className='min-w-[32px]'//// Fix because collapsedSizePixel
+          collapsedSize="1%"
+          onResize={handlePanelResize}
         >
           <div className={`controls-panel ${isPanelCollapsed ? 'collapsed' : ''}`}>
             {/* Toggle Panel Button */}
@@ -450,7 +442,7 @@ export function TransactionGraph({ apiGraphData }: TransactionGraphProps) {
         </Panel>
         
         {/* Resize handle */}
-        <PanelResizeHandle 
+        <Separator 
           className="resize-handle"
           style={{
             width: '4px',
@@ -462,8 +454,7 @@ export function TransactionGraph({ apiGraphData }: TransactionGraphProps) {
         {/* Graph Panel */}
         <Panel 
           id="graph-panel" 
-          order={2}
-          defaultSizePercentage={80}
+          defaultSize="80%"
         >
           <div className="w-full h-full flex flex-col">
             {/* View Selection Control Bar */}
@@ -562,7 +553,7 @@ export function TransactionGraph({ apiGraphData }: TransactionGraphProps) {
             </div>
           </div>
         </Panel>
-      </PanelGroup>
+      </Group>
 
       <style jsx>{`
         .controls-panel {
